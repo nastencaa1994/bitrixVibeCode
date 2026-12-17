@@ -1,0 +1,13 @@
+{
+  "name": "sales-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Дашборд продаж Битрикс24: фильтр по дате создания и сводка по стадиям",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

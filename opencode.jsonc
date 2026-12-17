@@ -1,0 +1,114 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "openwork-browser": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64883/mcp?ws=C%3A%5CUsers%5Cabogdan%5CDocuments%5CbitrixAlLearn%5Cdashboard",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      },
+      "timeout": 93500
+    },
+    "chrome": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64884/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    },
+    "attachments": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64888/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    },
+    "help": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64895/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    },
+    "terminal": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64897/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    },
+    "connectors": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64892/mcp?ws=f78804397df76fe0&mode=shared",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}",
+        "X-B24-Cowork-Connectors": "1"
+      }
+    },
+    "memory": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64891/mcp/project/v1/NTKyUP2TliK9IEmsGvnWSEN7lZ8pGNwFfIeboFZWLjg",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    },
+    "b24-cowork-memory": {
+      "type": "remote",
+      "url": "http://127.0.0.1:64890/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:B24_COWORK_MCP_TOKEN}"
+      }
+    }
+  },
+  "permission": {
+    "*": "allow",
+    "bitrix24_cloud_task_forward": "ask",
+    "bitrix24_cloud_task_manage": "ask"
+  },
+  "skills": {
+    "paths": [
+      "C:\\Users\\abogdan\\.local\\share\\bitrix24-cowork\\skills",
+      "C:\\Users\\abogdan\\.local\\share\\bitrix24-cowork\\skills-code",
+      "C:\\Users\\abogdan\\AppData\\Roaming\\com.bitrixsoft.cowork\\extensions\\artifacts\\bd1b9c2b-8574-4ad7-b4f0-7d2367bf8e19\\1.0.2\\5f3a746bf1c43124ac78d770fdc9a9d5048e0b949a23032992b9d1577df4ca84\\skills"
+    ]
+  },
+  "plugin": [
+    [
+      "file:///C:/Users/abogdan/Documents/bitrixAlLearn/dashboard/.opencode/cowork-owned-runtime/skill.mjs",
+      {
+        "mcpUrl": "http://127.0.0.1:64886/mcp",
+        "skillRoots": [
+          "C:\\Users\\abogdan\\.local\\share\\bitrix24-cowork\\skills",
+          "C:\\Users\\abogdan\\.local\\share\\bitrix24-cowork\\skills-code",
+          "C:\\Users\\abogdan\\AppData\\Roaming\\com.bitrixsoft.cowork\\extensions\\artifacts\\bd1b9c2b-8574-4ad7-b4f0-7d2367bf8e19\\1.0.2\\5f3a746bf1c43124ac78d770fdc9a9d5048e0b949a23032992b9d1577df4ca84\\skills"
+        ]
+      }
+    ]
+  ],
+  "agent": {
+    "code": {
+      "tools": {
+        "memory_*": true,
+        "b24-cowork-memory_*": false,
+        "space-memory_*": false
+      },
+      "permission": {
+        "memory_*": "allow",
+        "b24-cowork-memory_*": "deny",
+        "space-memory_*": "deny"
+      }
+    },
+    "b24cowork": {
+      "tools": {
+        "memory_*": false,
+        "b24-cowork-memory_*": true,
+        "space-memory_*": true
+      },
+      "permission": {
+        "memory_*": "deny",
+        "b24-cowork-memory_*": "allow",
+        "space-memory_*": "allow"
+      }
+    }
+  }
+}

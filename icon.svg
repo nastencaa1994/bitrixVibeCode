@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Дашборд продаж">
+  <rect width="256" height="256" rx="44" fill="#f3efe5"/>
+  <rect x="36" y="36" width="184" height="184" rx="12" fill="none" stroke="#17140f" stroke-width="8"/>
+  <rect x="64" y="140" width="26" height="56" fill="#9aa0a6"/>
+  <rect x="106" y="112" width="26" height="84" fill="#b23c1c"/>
+  <rect x="148" y="84" width="26" height="112" fill="#1f4a3d"/>
+  <path d="M64 96 L112 74 L152 88 L196 60" fill="none" stroke="#17140f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дашборд продаж</title>
+<link rel="icon" href="/_gw/icon">
+<style>
+  :root{
+    --paper:#f3efe5;
+    --card:#fcfaf4;
+    --ink:#17140f;
+    --ink-2:#4d473d;
+    --ink-3:#847b6c;
+    --rule:#d7cfbc;
+    --acc:#b23c1c;
+    --good:#1f4a3d;
+    --warn:#8a5a12;
+    --display:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif;
+    --body:Candara,'Segoe UI',Corbel,sans-serif;
+    --mono:Consolas,'Courier New',monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
+  .wrap{max-width:900px;margin:0 auto;padding:30px 26px 60px}
+
+  .top{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;
+    border-bottom:2px solid var(--ink);padding-bottom:12px}
+  h1{font-family:var(--display);font-weight:400;font-size:30px;letter-spacing:-.02em;margin:0}
+  .badge{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+    border:1px solid var(--ink);padding:5px 9px;white-space:nowrap}
+  .badge.all{border-color:var(--good);color:var(--good)}
+
+  /* строка состояния */
+  .state{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 0;
+    font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+  .chip{border:1px solid var(--rule);background:var(--card);padding:5px 9px;white-space:nowrap}
+  .chip b{color:var(--ink);font-weight:600}
+  .chip button{all:unset;cursor:pointer;border-bottom:1px dotted var(--ink-3)}
+  .chip button:hover{color:var(--acc);border-color:var(--acc)}
+
+  .notice{display:none;margin:16px 0 0;padding:12px 14px;border:1px solid var(--acc);background:#fbeee7;color:#6d2410}
+  .notice.show{display:block}
+  .notice .t{font-weight:600;margin-bottom:3px}
+  .notice .m{font-size:14.5px}
+  .notice .h{font-size:13px;color:#7d4a35;margin-top:5px}
+
+  /* фильтр */
+  .bar{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;
+    background:var(--card);border:1px solid var(--rule);padding:14px 16px;margin:16px 0 26px}
+  .fld{display:flex;flex-direction:column;gap:5px}
+  .fld span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+  input[type=date]{font-family:var(--mono);font-size:13px;color:var(--ink);background:#fff;
+    border:1px solid var(--rule);padding:7px 9px;min-width:148px}
+  input[type=date]:focus{outline:2px solid var(--acc);outline-offset:-1px}
+  .presets{display:flex;gap:6px;flex-wrap:wrap}
+  .presets button{font-family:var(--mono);font-size:11.5px;letter-spacing:.02em;cursor:pointer;
+    background:transparent;border:1px solid var(--rule);color:var(--ink-2);padding:8px 11px}
+  .presets button:hover{border-color:var(--ink);color:var(--ink)}
+  .presets button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+  .counter{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--ink-2);white-space:nowrap;padding-bottom:9px}
+  .counter b{color:var(--ink)}
+
+  /* таблицы */
+  section{margin-top:26px}
+  h2{font-family:var(--display);font-weight:400;font-size:20px;letter-spacing:-.01em;margin:0 0 6px}
+  .hint{font-size:13.5px;color:var(--ink-3);margin:0 0 10px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--rule)}
+  th{font-family:var(--mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;font-weight:400;
+    color:var(--ink-3);text-align:left;padding:11px 14px;border-bottom:1px solid var(--ink);white-space:nowrap}
+  td{padding:11px 14px;border-bottom:1px solid var(--rule);vertical-align:baseline}
+  tbody tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-size:14px;white-space:nowrap}
+  th.num{font-family:var(--mono);font-size:10px}
+  .name{font-size:15px}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:9px;vertical-align:1px}
+  .proc{background:#9aa0a6}
+  .succ{background:var(--good)}
+  .fail{background:var(--acc)}
+  tr.total td{border-top:1px solid var(--ink);border-bottom:none;font-weight:600;background:#f7f3e9}
+  tr.total td.num{font-size:14.5px}
+  .empty td{color:var(--ink-3)}
+  .kpi td:first-child{width:58%}
+  .kpi .val{font-family:var(--mono);font-size:17px;font-weight:700;text-align:right;white-space:nowrap}
+  .kpi .val.muted{color:var(--ink-3);font-weight:400}
+  .check .val{font-family:var(--mono);font-size:13.5px;text-align:right}
+  .check .val.ok{color:var(--good)}
+  .check .val.bad{color:var(--acc)}
+  .check .val.muted{color:var(--ink-3)}
+
+  footer{margin-top:34px;padding-top:12px;border-top:1px solid var(--rule);
+    font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+
+  @media (max-width:640px){
+    .kpi td:first-child{width:auto}
+    th,td{padding:9px 10px}
+    td.num,th.num{font-size:13px}
+    .kpi .val{font-size:15px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="root">
+
+  <div class="top">
+    <h1>Дашборд продаж</h1>
+    <span class="badge all" id="mode-badge">все сделки портала</span>
+  </div>
+
+  <div class="state">
+    <span class="chip">вы: <b id="who">—</b></span>
+    <span class="chip">доступ: <b id="mode">—</b></span>
+    <span class="chip">обновлено: <b id="upd">—</b></span>
+    <span class="chip"><button type="button" id="reload">обновить</button></span>
+  </div>
+
+  <div class="notice" id="notice">
+    <div class="t" id="notice-title"></div>
+    <div class="m" id="notice-text"></div>
+    <div class="h" id="notice-hint"></div>
+  </div>
+
+  <div class="bar">
+    <label class="fld"><span>с даты создания</span><input type="date" id="from"></label>
+    <label class="fld"><span>по дату создания</span><input type="date" id="to"></label>
+    <div class="presets">
+      <button type="button" data-p="all" class="on">Весь период</button>
+      <button type="button" data-p="30">30 дней</button>
+      <button type="button" data-p="90">Квартал</button>
+      <button type="button" data-p="365">Год</button>
+    </div>
+    <div class="counter">сделок: <b id="cnt">0</b></div>
+  </div>
+
+  <section>
+    <h2>Ключевые показатели</h2>
+    <table class="kpi">
+      <thead><tr><th>Показатель</th><th class="num">Значение</th></tr></thead>
+      <tbody id="kpi-body"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Последние сделки</h2>
+    <table>
+      <thead>
+        <tr><th>Название</th><th class="num">Сумма, ₽</th><th>Стадия</th><th>Ответственный</th></tr>
+      </thead>
+      <tbody id="recent-body"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Сводка по стадиям воронки</h2>
+    <table>
+      <thead>
+        <tr><th>Стадия</th><th>Название стадии</th><th class="num">Кол-во сделок</th><th class="num">Сумма, ₽</th><th class="num">Доля от суммы, %</th></tr>
+      </thead>
+      <tbody id="stage-body"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Проверка доступа</h2>
+    <p class="hint">Показывает, что сотрудник видит все сделки портала, а не только свои.</p>
+    <table class="check">
+      <thead><tr><th>Проверка</th><th class="num">Результат</th></tr></thead>
+      <tbody id="check-body"></tbody>
+    </table>
+  </section>
+
+  <footer id="foot">дашборд продаж · данные из Битрикс24</footer>
+
+</div>
+
+<script src="/dashboard.js"></script>
+</body>
+</html>
