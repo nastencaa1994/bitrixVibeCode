@@ -45,6 +45,20 @@
   .notice .m{font-size:14.5px}
   .notice .h{font-size:13px;color:#7d4a35;margin-top:5px}
 
+  /* экран «нужен вход из портала» */
+  .login{display:none;margin:18px 0 0;padding:22px 24px;background:var(--card);border:1px solid var(--ink)}
+  .login h2{font-family:var(--display);font-weight:400;font-size:21px;margin:0 0 8px}
+  .login p{margin:0 0 14px;font-size:15px;color:var(--ink-2);max-width:560px}
+  .login button{font-family:var(--mono);font-size:12px;letter-spacing:.02em;cursor:pointer;
+    background:var(--ink);border:1px solid var(--ink);color:var(--paper);padding:9px 14px}
+  .login button:hover{background:var(--acc);border-color:var(--acc)}
+  body.no-session .login{display:block}
+  body.no-session .bar,
+  body.no-session section,
+  body.no-session .state,
+  body.no-session #foot{display:none}
+  body.no-session .badge{display:none}
+
   /* фильтр */
   .bar{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;
     background:var(--card);border:1px solid var(--rule);padding:14px 16px;margin:16px 0 26px}
@@ -118,6 +132,13 @@
     <div class="t" id="notice-title"></div>
     <div class="m" id="notice-text"></div>
     <div class="h" id="notice-hint"></div>
+  </div>
+
+  <div class="login" id="login">
+    <h2>Нужен вход из Битрикс24</h2>
+    <p>Приложение показывает данные только сотруднику, вошедшему в портал. Откройте его из левого меню
+      или из карточки приложения, а не по прямой ссылке.</p>
+    <button type="button" id="login-retry">Открыть заново</button>
   </div>
 
   <div class="bar">

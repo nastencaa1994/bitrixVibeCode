@@ -1,7 +1,9 @@
 "use strict";
 
 /* Дашборд продаж: страница приложения портала.
-   Контекст встройки читается ОДИН раз при загрузке и дальше берётся из памяти. */
+   Итоги считает портал агрегатами, сервер отдаёт готовые числа и короткий список
+   последних сделок — в браузере ничего не суммируется по полному массиву.
+   Без действующей сессии сотрудника данные не показываются. */
 
 const params = new URLSearchParams(window.location.search);
 const PLACEMENT = params.get("placement") || "";
@@ -11,34 +13,31 @@ const MEMBER_ID = params.get("member_id") || params.get("MEMBER_ID") || "";
 const DOMAIN = params.get("DOMAIN") || params.get("domain") || "";
 
 const STAGES = [
-  ["NEW", "Новая", "proc"],
-  ["PREPARATION", "Подготовка документов", "proc"],
-  ["PREPAYMENT_INVOICE", "Счёт на предоплату", "proc"],
-  ["EXECUTING", "В работе", "proc"],
-  ["FINAL_INVOICE", "Финальный счёт", "proc"],
-  ["WON", "Сделка успешна", "succ"],
-  ["LOSE", "Сделка провалена", "fail"],
-  ["APOLOGY", "Анализ причины провала", "fail"],
+  ["NEW", "Новая"],
+  ["PREPARATION", "Подготовка документов"],
+  ["PREPAYMENT_INVOICE", "Счёт на предоплату"],
+  ["EXECUTING", "В работе"],
+  ["FINAL_INVOICE", "Финальный счёт"],
+  ["WON", "Сделка успешна"],
+  ["LOSE", "Сделка провалена"],
+  ["APOLOGY", "Анализ причины провала"],
 ];
-const SEM = { WON: "S", LOSE: "F", APOLOGY: "F" };
+const STAGE_TITLE = new Map(STAGES);
+const STAGE_KIND = (id) => (id === "WON" ? "succ" : id === "LOSE" || id === "APOLOGY" ? "fail" : "proc");
 
-let DEALS = [];
+let REPORT = null;
 let from = "";
 let to = "";
 let lastPull = 0;
 let warming = false;
 let pollTimer = null;
+let loginRequired = false;
 
 const money = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const pct = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",");
+const pct = (v) => (Number(v) || 0).toFixed(1).replace(".", ",");
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const dayMsk = (iso) => {
-  const d = new Date(iso);
-  if (isNaN(d)) return "";
-  return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
-};
-const normStage = (s) => String(s || "").replace(/^.*:/, "");
+const baseStage = (s) => String(s || "").replace(/^.*:/, "");
 const elapsed = (iso) => {
   const t = Date.parse(iso);
   if (!t) return "—";
@@ -48,8 +47,6 @@ const elapsed = (iso) => {
   return `${Math.floor(s / 3600)} ч назад`;
 };
 
-/* ---------- уведомления об отказах: по коду, ключ не обвиняем ---------- */
-
 const HINTS = {
   scope_denied: "Ключу приложения не хватает права crm — его добавляют у ключа в кабинете VibeCode.",
   access_denied: "Права на сделки задаются в Битрикс24: CRM → Настройки → Права доступа (роли).",
@@ -58,6 +55,7 @@ const HINTS = {
   denied: "Ключ приложения больше не действует.",
   read_only_key: "Ключ приложения открыт только на чтение.",
   rate_limited: "Портал ограничил частоту запросов — данные обновятся сами.",
+  aggregate_truncated: "Период слишком широк: выберите более короткий, чтобы числа были точными.",
   portal_error: "",
   portal_unavailable: "",
   internal: "",
@@ -75,7 +73,15 @@ function showNotice(code, message) {
   box.classList.add("show");
 }
 
-/* ---------- запросы к своему серверу ---------- */
+/* без действующей сессии сотрудника данные не показываются */
+function requireLogin() {
+  if (loginRequired) return;
+  loginRequired = true;
+  REPORT = null;
+  document.body.classList.add("no-session");
+  showNotice("", "");
+  render();
+}
 
 async function getJson(url, options) {
   try {
@@ -87,117 +93,111 @@ async function getJson(url, options) {
   }
 }
 
-/* ---------- расчёты и отрисовка ---------- */
+/* ---------- отрисовка готовых итогов ---------- */
 
-function current() {
-  return DEALS.filter((d) => {
-    if (!from && !to) return true;
-    const day = dayMsk(d.createdAt);
-    if (!day) return false;
-    if (from && day < from) return false;
-    if (to && day > to) return false;
-    return true;
-  });
+function renderEmpty() {
+  document.getElementById("cnt").textContent = "0";
+  document.getElementById("kpi-body").innerHTML = [
+    "Сумма открытых сделок",
+    "Выигранных сделок за период",
+    "Средний чек",
+  ]
+    .map((n) => `<tr><td class="name">${escapeHtml(n)}</td><td class="val muted">—</td></tr>`)
+    .join("");
+  document.getElementById("recent-body").innerHTML =
+    `<tr class="empty"><td class="name">—</td><td class="num">—</td><td class="name">—</td><td class="name">—</td></tr>`;
+  document.getElementById("stage-body").innerHTML =
+    `<tr class="empty"><td class="name">—</td><td class="name">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>`;
 }
 
 function render() {
-  const rows = current();
-  const sum = (a) => a.reduce((s, d) => s + (Number(d.opportunity) || 0), 0);
-
-  const open = rows.filter((d) => !SEM[normStage(d.stageId)]);
-  const won = rows.filter((d) => SEM[normStage(d.stageId)] === "S");
-  const wonSum = sum(won);
-
-  document.getElementById("cnt").textContent = rows.length;
+  if (!REPORT) {
+    renderEmpty();
+    return;
+  }
+  const t = REPORT.totals || {};
+  document.getElementById("cnt").textContent = String(t.count ?? 0);
 
   const kpi = [
-    ["Сумма открытых сделок", sum(open)],
-    ["Выигранных сделок за период", won.length],
-    ["Средний чек", won.length ? wonSum / won.length : null],
+    ["Сумма открытых сделок", t.openSum === null || t.openSum === undefined ? null : money.format(Math.round(t.openSum))],
+    ["Выигранных сделок за период", t.wonCount === null || t.wonCount === undefined ? null : String(t.wonCount)],
+    [
+      "Средний чек",
+      t.avgWon === null || t.avgWon === undefined ? null : money.format(Math.round(t.avgWon)),
+    ],
   ];
-
   document.getElementById("kpi-body").innerHTML = kpi
-    .map(([name, val]) => {
-      let txt;
-      let cls = "val";
-      if (val === null) {
-        txt = "—";
-        cls += " muted";
-      } else if (name === "Выигранных сделок за период") txt = String(val);
-      else txt = money.format(Math.round(val));
-      return `<tr><td class="name">${escapeHtml(name)}</td><td class="${cls}">${txt}</td></tr>`;
-    })
+    .map(([name, val]) =>
+      val === null
+        ? `<tr><td class="name">${escapeHtml(name)}</td><td class="val muted">—</td></tr>`
+        : `<tr><td class="name">${escapeHtml(name)}</td><td class="val">${escapeHtml(val)}</td></tr>`
+    )
     .join("");
 
-  const stageName = new Map(STAGES.map(([id, title]) => [id, title]));
-  const recent = rows.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 10);
-
+  const recent = Array.isArray(REPORT.recent) ? REPORT.recent : [];
   document.getElementById("recent-body").innerHTML = recent.length
     ? recent
-        .map(
-          (d) => `<tr>
+        .map((d) => {
+          const id = baseStage(d.stageId);
+          return `<tr>
         <td class="name">${escapeHtml(d.title || "Без названия")}</td>
         <td class="num">${money.format(Number(d.opportunity) || 0)}</td>
-        <td class="name">${escapeHtml(stageName.get(normStage(d.stageId)) || normStage(d.stageId) || "—")}</td>
+        <td class="name">${escapeHtml(STAGE_TITLE.get(id) || id || "—")}</td>
         <td class="name">${escapeHtml(d.assigned || "—")}</td>
-      </tr>`
-        )
+      </tr>`;
+        })
         .join("")
     : `<tr class="empty"><td class="name">—</td><td class="num">—</td><td class="name">—</td><td class="name">—</td></tr>`;
 
-  const total = sum(rows);
-  const known = new Set(STAGES.map(([id]) => id));
-  const extra = [];
-  for (const d of rows) {
-    const id = normStage(d.stageId);
-    if (id && !known.has(id) && !extra.includes(id)) extra.push(id);
-  }
-  const allStages = STAGES.concat(extra.map((id) => [id, id, "proc"]));
-
-  let html = "";
-  for (const [id, title, kind] of allStages) {
-    const inStage = rows.filter((d) => normStage(d.stageId) === id);
-    const s = sum(inStage);
-    const share = total ? (s / total) * 100 : 0;
-    html += `<tr>
-      <td class="name"><span class="dot ${kind}"></span>${escapeHtml(id)}</td>
-      <td class="name">${escapeHtml(title)}</td>
-      <td class="num">${inStage.length}</td>
-      <td class="num">${money.format(s)}</td>
-      <td class="num">${pct(share)}</td>
+  const stages = Array.isArray(REPORT.stages) ? REPORT.stages : [];
+  let html = stages
+    .map((s) => {
+      const id = baseStage(s.stageId);
+      return `<tr>
+      <td class="name"><span class="dot ${STAGE_KIND(id)}"></span>${escapeHtml(id || "—")}</td>
+      <td class="name">${escapeHtml(STAGE_TITLE.get(id) || id || "—")}</td>
+      <td class="num">${Number(s.count) || 0}</td>
+      <td class="num">${money.format(Number(s.sum) || 0)}</td>
+      <td class="num">${pct(s.share)}</td>
     </tr>`;
-  }
+    })
+    .join("");
   html += `<tr class="total">
     <td>Итого</td><td>—</td>
-    <td class="num">${rows.length}</td>
-    <td class="num">${money.format(total)}</td>
-    <td class="num">${pct(total ? 100 : 0)}</td>
+    <td class="num">${Number(t.count) || 0}</td>
+    <td class="num">${money.format(Number(t.stageSum || stages.reduce((x, s) => x + (Number(s.sum) || 0), 0)))}</td>
+    <td class="num">${pct(stages.length ? 100 : 0)}</td>
   </tr>`;
   document.getElementById("stage-body").innerHTML = html;
 }
 
-/* ---------- проверка доступа ---------- */
+/* ---------- проверка доступа (только по данным сессии сотрудника) ---------- */
 
 function renderCheck(c) {
   const rows = [];
   const v = c.viewer;
   rows.push(["Кто смотрит", v ? `${v.name || "без имени"} (ID ${v.id || "—"})` : "не определён", v ? "" : "muted"]);
   rows.push([
-    "Режим доступа",
-    c.mode === "session" ? "личная сессия сотрудника" : "ключ приложения",
-    c.mode === "session" ? "ok" : "muted",
+    "Сделок видно в этой сессии",
+    c.totalVisible === null ? "—" : String(c.totalVisible),
+    c.totalVisible === null ? "muted" : "",
   ]);
-  rows.push(["Сделок видно в этой сессии", c.sessionTotal === null ? "—" : String(c.sessionTotal), c.sessionTotal === null ? "muted" : ""]);
-  rows.push(["Всего сделок портала (по ключу приложения)", c.ownerTotal === null ? "—" : String(c.ownerTotal), c.ownerTotal === null ? "muted" : ""]);
+  rows.push([
+    "Из них назначено на вас",
+    c.ownVisible === null ? "—" : String(c.ownVisible),
+    c.ownVisible === null ? "muted" : "",
+  ]);
 
-  let verdict = "не удалось сравнить";
+  let verdict = "не удалось определить";
   let cls = "muted";
-  if (c.verdict === "all") {
-    verdict = "видит все сделки";
+  if (c.verdict === "others") {
+    verdict = "видит сделки других сотрудников — доступ не ограничен своими";
     cls = "ok";
-  } else if (c.verdict === "limited") {
-    verdict = `доступ ограничен правами CRM: ${c.sessionTotal} из ${c.ownerTotal}`;
+  } else if (c.verdict === "own_only") {
+    verdict = "видит только свои сделки";
     cls = "bad";
+  } else if (c.verdict === "none") {
+    verdict = "сделок не видно";
   }
   rows.push(["Вердикт", verdict, cls]);
 
@@ -205,19 +205,23 @@ function renderCheck(c) {
     .map(([k, val, kind]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="val ${kind}">${escapeHtml(val)}</td></tr>`)
     .join("");
 
-  if (c.stale || c.warming) {
-    document.getElementById("foot").textContent = "проверка обновляется…";
-  } else {
-    document.getElementById("foot").textContent = "проверка выполнена в " + new Date(c.checkedAt || Date.now()).toLocaleTimeString("ru-RU");
-  }
-  const err = c.sessionError || c.ownerError;
-  if (err) showNotice(err.code, err.message);
+  if (c.error) showNotice(c.error.code, c.error.message);
 }
 
-/* ---------- загрузка ---------- */
+/* ---------- загрузка итогов ---------- */
 
-async function pull() {
-  const { status, json } = await getJson("/api/deals");
+async function loadReport() {
+  if (loginRequired) return;
+  const qs = new URLSearchParams();
+  if (from) qs.set("from", from);
+  if (to) qs.set("to", to);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const { status, json } = await getJson("/api/report" + suffix);
+
+  if (status === 401 || (json && json.code === "session_required")) {
+    requireLogin();
+    return;
+  }
   if (!json) {
     showNotice("portal_unavailable", "Сервер приложения не ответил");
     return;
@@ -225,16 +229,24 @@ async function pull() {
   if (status === 202 || json.code === "warming") {
     warming = true;
     showNotice("", "");
-    document.getElementById("upd").textContent = "собираем…";
-    if (!pollTimer) pollTimer = setTimeout(() => { pollTimer = null; pull(); }, 3000);
+    document.getElementById("upd").textContent = "считаем…";
+    if (!pollTimer) {
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        loadReport();
+      }, 3000);
+    }
     return;
   }
   warming = false;
   if (json.ok) {
-    DEALS = Array.isArray(json.deals) ? json.deals : [];
+    REPORT = json;
     lastPull = Date.now();
     document.getElementById("upd").textContent = elapsed(json.fetchedAt);
     showNotice("", "");
+    document.getElementById("foot").textContent = json.note
+      ? json.note
+      : "дашборд продаж · данные из Битрикс24";
     render();
     return;
   }
@@ -242,19 +254,28 @@ async function pull() {
 }
 
 async function whoami() {
+  if (loginRequired) return;
   const q = PLACEMENT ? "?placement=" + encodeURIComponent(PLACEMENT) : "";
-  const { json } = await getJson("/api/whoami" + q);
+  const { status, json } = await getJson("/api/whoami" + q);
+  if (status === 401 || (json && json.code === "session_required")) {
+    requireLogin();
+    return;
+  }
   if (!json) return;
   const v = json.viewer;
   document.getElementById("who").textContent = v && (v.name || v.id) ? v.name || "ID " + v.id : "не определён";
-  document.getElementById("mode").textContent =
-    json.mode === "session" ? "сессия сотрудника" : json.mode === "key" ? "ключ приложения" : "нет доступа";
-  if (json.identityError && json.mode === "session") showNotice(json.identityError.code, json.identityError.message);
+  document.getElementById("mode").textContent = "сессия сотрудника";
+  if (json.identityError) showNotice(json.identityError.code, json.identityError.message);
 }
 
 async function check() {
-  const { json } = await getJson("/api/check");
-  if (!json) return;
+  if (loginRequired) return;
+  const { status, json } = await getJson("/api/check");
+  if (status === 401 || (json && json.code === "session_required")) {
+    requireLogin();
+    return;
+  }
+  if (!json || json.code === "warming" || json.warming) return;
   renderCheck(json);
 }
 
@@ -267,17 +288,18 @@ async function boot() {
     });
   }
   await whoami();
-  await pull();
-  if (!warming) await check();
-  setTimeout(check, 2500);
-  setInterval(pull, 15000);
-  setInterval(() => { if (!warming) check(); }, 60000);
+  if (loginRequired) return;
+  await loadReport();
+  if (loginRequired) return;
+  setTimeout(() => { if (!loginRequired) check(); }, 2500);
+  setInterval(() => { if (!loginRequired && !warming) loadReport(); }, 60000);
+  setInterval(() => { if (!loginRequired) check(); }, 60000);
   setInterval(() => {
     if (lastPull) document.getElementById("upd").textContent = elapsed(new Date(lastPull).toISOString());
   }, 10000);
 }
 
-/* ---------- фильтр ---------- */
+/* ---------- фильтр периода ---------- */
 
 function preset(days) {
   const end = new Date();
@@ -289,6 +311,7 @@ function preset(days) {
   from = days ? iso(start) : "";
   to = days ? iso(end) : "";
   render();
+  loadReport();
 }
 
 document.querySelectorAll(".presets button").forEach((b) => {
@@ -306,14 +329,21 @@ for (const id of ["from", "to"]) {
     else to = e.target.value;
     document.querySelectorAll(".presets button").forEach((x) => x.classList.remove("on"));
     render();
+    loadReport();
   });
 }
 
 document.getElementById("reload").addEventListener("click", () => {
+  if (loginRequired) {
+    window.location.reload();
+    return;
+  }
   document.getElementById("upd").textContent = "обновляем…";
-  pull();
+  loadReport();
   check();
 });
+
+document.getElementById("login-retry").addEventListener("click", () => window.location.reload());
 
 /* ---------- автовысота iframe портала ---------- */
 

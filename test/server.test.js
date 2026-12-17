@@ -3,7 +3,18 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { mapPortalError, dealsPath, verdictFor, exchangePlacement, fetchDeals } = require("../server.js");
+const {
+  mapPortalError,
+  dealsPath,
+  accessVerdict,
+  exchangePlacement,
+  fetchDeals,
+  dayAfter,
+  periodFilter,
+  aggregateDeals,
+  reportTotals,
+  server,
+} = require("../server.js");
 
 function startFake(handler) {
   return new Promise((resolve) => {
@@ -43,11 +54,71 @@ test("выборка сделок не фильтруется по ответс�
   assert.doesNotMatch(path, /assignedById=/);
 });
 
-test("вердикт проверки: все сделки видны или доступ ограничен правами", () => {
-  assert.equal(verdictFor(10, 10), "all");
-  assert.equal(verdictFor(12, 10), "all");
-  assert.equal(verdictFor(3, 10), "limited");
-  assert.equal(verdictFor(10, null), "unknown");
+test("период включает последний день: верхняя граница — начало следующего", () => {
+  assert.equal(dayAfter("2026-12-02"), "2026-12-03");
+  assert.equal(dayAfter("2026-12-31"), "2027-01-01");
+  assert.deepEqual(periodFilter("2026-12-01", "2026-12-02"), { $gte: "2026-12-01", $lt: "2026-12-03" });
+  assert.deepEqual(periodFilter("", ""), {});
+  assert.deepEqual(periodFilter("2026-02-30-x", "2026-12-02"), { $lt: "2026-12-03" });
+});
+
+test("итоги считаются агрегатами портала, а не перебором сделок", async () => {
+  const bodies = [];
+  const fake = await startFake((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      bodies.push({ url: req.url, body });
+      const data =
+        body.op === "count"
+          ? { count: 3, groups: [{ stageId: "NEW", count: 2 }, { stageId: "WON", count: 1 }], meta: { truncated: false } }
+          : { count: 3, groups: [{ stageId: "NEW", sum: 1500 }, { stageId: "WON", sum: 900 }], meta: { truncated: false } };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true, data }));
+    });
+  });
+  try {
+    const agg = await aggregateDeals({ apiBase: fake.base, apiKey: "key_1", token: "s1", filter: periodFilter("2026-12-01", "2026-12-02") });
+    assert.equal(agg.ok, true);
+    assert.equal(agg.total, 3);
+    assert.equal(agg.stages.length, 2);
+    assert.deepEqual(bodies[0].body.filter, { $gte: "2026-12-01", $lt: "2026-12-03" });
+    assert.equal(bodies[0].url, "/deals/aggregate");
+
+    const t = reportTotals(agg.stages, agg.total);
+    assert.equal(t.count, 3);
+    assert.equal(t.openSum, 1500);
+    assert.equal(t.wonSum, 900);
+    assert.equal(t.wonCount, 1);
+    assert.equal(t.avgWon, 900);
+  } finally {
+    fake.server.close();
+  }
+});
+
+test("усечённый агрегат не выдаётся за точные итоги", async () => {
+  const fake = await startFake((req, res) => {
+    req.on("data", () => {});
+    req.on("end", () => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true, data: { count: 5000, groups: [], meta: { truncated: true } } }));
+    });
+  });
+  try {
+    const agg = await aggregateDeals({ apiBase: fake.base, apiKey: "k", token: "s", filter: {} });
+    assert.equal(agg.ok, false);
+    assert.equal(agg.code, "aggregate_truncated");
+  } finally {
+    fake.server.close();
+  }
+});
+
+test("вердикт проверки считается только по данным сессии сотрудника", () => {
+  assert.equal(accessVerdict(10, 4), "others");
+  assert.equal(accessVerdict(10, 10), "own_only");
+  assert.equal(accessVerdict(0, 0), "none");
+  assert.equal(accessVerdict(10, null), "unknown");
 });
 
 test("токен встройки меняется на сессию Vibe", async () => {
@@ -106,9 +177,37 @@ test("сделки читаются от лица сессии сотрудни�
     assert.equal(r.deals.length, 3);
     assert.equal(r.deals[2].id, 3);
     assert.equal(calls.length, 2);
+    assert.match(calls[0].url, /^\/deals\/search\?/);
     assert.equal(calls[0].headers["x-api-key"], "key_1");
     assert.equal(calls[0].headers["x-vibe-authorization"], "Bearer vibe_session_1");
   } finally {
     fake.server.close();
+  }
+});
+
+test("без сессии сотрудника данные не отдаются и счётчики не раскрываются", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const path of ["/api/report", "/api/whoami", "/api/check"]) {
+      const r = await fetch(base + path);
+      assert.equal(r.status, 401, path);
+      const j = await r.json();
+      assert.equal(j.code, "session_required", path);
+      assert.equal("deals" in j, false, path);
+      assert.equal("total" in j, false, path);
+    }
+
+    const h = await fetch(base + "/api/health");
+    const health = await h.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.sessionRequired, true);
+    assert.equal(typeof health.keyLoaded, "boolean");
+    assert.equal("ownerSnapshot" in health, false);
+    assert.equal("totalVisible" in health, false);
+    assert.equal("snapshots" in health, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    if (server.closeAllConnections) server.closeAllConnections();
   }
 });
